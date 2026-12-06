@@ -18,6 +18,7 @@ from settings import ROOT, credentials, load_config
 from store import SessionError, Store
 from hop_alerts import HopAlerts, milestone_message
 from ui import SessionView
+from roster import CommunityRoster
 
 LOG = logging.getLogger('fumo')
 NO_MENTIONS = discord.AllowedMentions.none()
@@ -44,6 +45,7 @@ class HopBot(discord.Client):
         self.refresh_lock = asyncio.Lock()
         self.hop_lock = asyncio.Lock()
         self.dm_tasks = set()
+        self.roster = CommunityRoster(self)
         self.register_commands()
 
     def register_commands(self):
@@ -72,6 +74,7 @@ class HopBot(discord.Client):
             await self.create_hop(interaction, game.value, private_users)
 
         self.tree.add_command(advanced, guild=guild)
+        self.roster.register_commands(self.tree, guild)
 
         @self.tree.error
         async def command_error(interaction, error):
@@ -87,9 +90,22 @@ class HopBot(discord.Client):
         # Sync replaces old guild slash commands, including /add and /remove.
         await self.tree.sync(guild=discord.Object(id=self.guild_id))
         self.maintenance.start()
+        self.roster.start()
 
     async def on_ready(self):
         LOG.info('Logged in as %s; hop channel %s', self.user, self.channel_id)
+        self.roster.request_sync()
+
+    async def on_member_join(self, member):
+        if member.guild.id == self.guild_id:
+            self.roster.request_sync()
+
+    async def on_member_update(self, before, after):
+        self.roster.member_updated(before, after)
+
+    async def on_user_update(self, before, after):
+        if before.name != after.name or before.global_name != after.global_name:
+            self.roster.request_sync()
 
     async def private_error(self, interaction, text):
         if interaction.response.is_done():
@@ -112,6 +128,7 @@ class HopBot(discord.Client):
     async def on_member_remove(self, member):
         if member.guild.id == self.guild_id:
             self.alerts.subscribe(self.guild_id, member.id, False)
+            self.roster.member_left(member)
 
     async def target_channel(self, *, hop=False, channel_id=None):
         channel_id = self.channel_id if channel_id is None else channel_id
@@ -320,6 +337,7 @@ class HopBot(discord.Client):
 
     async def close(self):
         self.maintenance.cancel()
+        await self.roster.close()
         for task in list(self.dm_tasks):
             task.cancel()
         if self.dm_tasks:
