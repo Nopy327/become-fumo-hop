@@ -241,7 +241,7 @@ EMOJI_CHARS = re.compile(
 EMOJI_MARKUP = re.compile(r'<a?:[A-Za-z0-9_]+:\d+>')
 KEYCAP = re.compile(r'[0-9#*]\ufe0f?\u20e3')
 EMOJI_FORMAT = re.compile(r'[\ufe0e\ufe0f\u20e3\U000e0020-\U000e007f]')
-ROSTER_LAYOUT_VERSION = 'aligned-v2'
+ROSTER_LAYOUT_VERSION = 'bracketed-v3'
 
 
 def display_name(name):
@@ -278,57 +278,45 @@ def rules_view():
 
 
 def aligned_row(category, names):
-    # Fixed-width region column; continuation lines align with the names.
-    width = max(map(len, GROUPS)) + 2
-    prefix = category.ljust(width)
-    indent = ' ' * width
-    lines = []
-    line = prefix
-    for i, name in enumerate(names):
-        # A username must never close the surrounding Markdown code block.
-        name = display_name(name).replace('`', 'ˋ')
-        token = name + (',' if i < len(names) - 1 else '')
-        space = '' if line == prefix or line == indent else ' '
-        if line != prefix and len(line) + len(space) + len(token) > 76:
-            lines.append(line)
-            line = indent + token
-        else:
-            line += space + token
-    lines.append(line)
-    return '\n'.join(lines)
+    # Align category starts, but let Discord wrap names naturally at its
+    # actual viewport width. Do not insert indented continuation lines.
+    width = max(len(f'[{group}]') for group in GROUPS) + 2
+    prefix = f'[{category}]'.ljust(width)
+    names = [display_name(name).replace('`', 'ˋ') for name in names]
+    return prefix + ', '.join(names)
 
 
 def roster_view(groups):
     total = sum(len(names) for names in groups.values())
     present = total - len(groups[ABSENT])
     footer = f'{total} users — {present} users in server\nCurrent list'
-    sections = [aligned_row(category, names)
-                for category, names in groups.items() if names and category != ABSENT]
-    absent = aligned_row(ABSENT, groups[ABSENT]) if groups[ABSENT] else ''
+    sections = [aligned_row(category, groups[category])
+                for category in REGIONS if groups[category]]
+    secondary = [aligned_row(category, groups[category])
+                 for category in ('Registered', ABSENT) if groups[category]]
     present_text = '```\n' + '\n'.join(sections) + '\n```' if sections else ''
-    absent_text = '```\n' + absent + '\n```' if absent else ''
+    secondary_text = '```\n' + '\n'.join(secondary) + '\n```' if secondary else ''
     view = discord.ui.LayoutView(timeout=None)
     card = discord.ui.Container(accent_color=COLOR)
     files = []
     # Discord's Components V2 text budget is 4000 characters per message.
-    if len(present_text) + len(absent_text) + len(footer) + 10 > 3900:
-        full = '\n'.join(sections + ([absent] if absent else [])) + '\n\n' + footer
+    if len(present_text) + len(secondary_text) + len(footer) + 10 > 3900:
+        full = '\n'.join(sections + secondary) + '\n\n' + footer
         files.append(discord.File(io.BytesIO(full.encode('utf-8')), filename='registered-fumos.txt'))
         card.add_item(discord.ui.TextDisplay('The full list exceeds Discord’s message limit. See the attached current list.'))
         card.add_item(discord.ui.File('attachment://registered-fumos.txt'))
     else:
         if sections:
             card.add_item(discord.ui.TextDisplay(present_text))
-        if absent:
+        if secondary:
             if sections:
                 card.add_item(discord.ui.Separator())
-            card.add_item(discord.ui.TextDisplay(absent_text))
-    if sections or absent:
+            card.add_item(discord.ui.TextDisplay(secondary_text))
+    if sections or secondary:
         card.add_item(discord.ui.Separator())
     card.add_item(discord.ui.TextDisplay(f'-# {footer.splitlines()[0]}\n-# Current list'))
     view.add_item(card)
     return view, files
-
 
 class CommunityRoster:
     def __init__(self, bot):
