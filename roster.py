@@ -241,7 +241,7 @@ EMOJI_CHARS = re.compile(
 EMOJI_MARKUP = re.compile(r'<a?:[A-Za-z0-9_]+:\d+>')
 KEYCAP = re.compile(r'[0-9#*]\ufe0f?\u20e3')
 EMOJI_FORMAT = re.compile(r'[\ufe0e\ufe0f\u20e3\U000e0020-\U000e007f]')
-ROSTER_LAYOUT_VERSION = 'bracketed-v3'
+ROSTER_LAYOUT_VERSION = 'compact-v4'
 
 
 def display_name(name):
@@ -278,12 +278,9 @@ def rules_view():
 
 
 def aligned_row(category, names):
-    # Align category starts, but let Discord wrap names naturally at its
-    # actual viewport width. Do not insert indented continuation lines.
-    width = max(len(f'[{group}]') for group in GROUPS) + 2
-    prefix = f'[{category}]'.ljust(width)
+    # One space after each category; no padding or manual line wrapping.
     names = [display_name(name).replace('`', 'ˋ') for name in names]
-    return prefix + ', '.join(names)
+    return f'[{category}] ' + ', '.join(names)
 
 
 def roster_view(groups):
