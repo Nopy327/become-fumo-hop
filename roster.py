@@ -194,8 +194,67 @@ class RosterStore:
         return groups
 
 
+# Display-only Unicode emoji removal. Static Unicode pictographic/emoji
+# ranges avoid adding a runtime dependency or changing stored identities.
+EMOJI_CHARS = re.compile(
+    r'['
+    r'\U000000a9\U000000ae\U0000203c\U00002049\U00002122\U00002139'
+    r'\U00002194-\U00002199\U000021a9-\U000021aa\U0000231a-\U0000231b\U00002328'
+    r'\U000023cf\U000023e9-\U000023f3\U000023f8-\U000023fa\U000024c2'
+    r'\U000025aa-\U000025ab\U000025b6\U000025c0\U000025fb-\U000025fe'
+    r'\U00002600-\U00002604\U0000260e\U00002611\U00002614-\U00002615\U00002618'
+    r'\U0000261d\U00002620\U00002622-\U00002623\U00002626\U0000262a'
+    r'\U0000262e-\U0000262f\U00002638-\U0000263a\U00002640\U00002642'
+    r'\U00002648-\U00002653\U0000265f-\U00002660\U00002663\U00002665-\U00002666'
+    r'\U00002668\U0000267b\U0000267e-\U0000267f\U00002692-\U00002697\U00002699'
+    r'\U0000269b-\U0000269c\U000026a0-\U000026a1\U000026a7\U000026aa-\U000026ab'
+    r'\U000026b0-\U000026b1\U000026bd-\U000026be\U000026c4-\U000026c5\U000026c8'
+    r'\U000026ce-\U000026cf\U000026d1\U000026d3-\U000026d4\U000026e9-\U000026ea'
+    r'\U000026f0-\U000026f5\U000026f7-\U000026fa\U000026fd\U00002702\U00002705'
+    r'\U00002708-\U0000270d\U0000270f\U00002712\U00002714\U00002716\U0000271d'
+    r'\U00002721\U00002728\U00002733-\U00002734\U00002744\U00002747\U0000274c'
+    r'\U0000274e\U00002753-\U00002755\U00002757\U00002763-\U00002764'
+    r'\U00002795-\U00002797\U000027a1\U000027b0\U000027bf\U00002934-\U00002935'
+    r'\U00002b05-\U00002b07\U00002b1b-\U00002b1c\U00002b50\U00002b55\U00003030'
+    r'\U0000303d\U00003297\U00003299\U0001f004\U0001f02c-\U0001f02f'
+    r'\U0001f094-\U0001f09f\U0001f0af-\U0001f0b0\U0001f0c0\U0001f0cf-\U0001f0d0'
+    r'\U0001f0f6-\U0001f0ff\U0001f170-\U0001f171\U0001f17e-\U0001f17f\U0001f18e'
+    r'\U0001f191-\U0001f19a\U0001f1ae-\U0001f1ff\U0001f201-\U0001f20f\U0001f21a'
+    r'\U0001f22f\U0001f232-\U0001f23a\U0001f23c-\U0001f23f\U0001f249-\U0001f25f'
+    r'\U0001f266-\U0001f321\U0001f324-\U0001f393\U0001f396-\U0001f397'
+    r'\U0001f399-\U0001f39b\U0001f39e-\U0001f3f0\U0001f3f3-\U0001f3f5'
+    r'\U0001f3f7-\U0001f4fd\U0001f4ff-\U0001f53d\U0001f549-\U0001f54e'
+    r'\U0001f550-\U0001f567\U0001f56f-\U0001f570\U0001f573-\U0001f57a\U0001f587'
+    r'\U0001f58a-\U0001f58d\U0001f590\U0001f595-\U0001f596\U0001f5a4-\U0001f5a5'
+    r'\U0001f5a8\U0001f5b1-\U0001f5b2\U0001f5bc\U0001f5c2-\U0001f5c4'
+    r'\U0001f5d1-\U0001f5d3\U0001f5dc-\U0001f5de\U0001f5e1\U0001f5e3\U0001f5e8'
+    r'\U0001f5ef\U0001f5f3\U0001f5fa-\U0001f64f\U0001f680-\U0001f6c5'
+    r'\U0001f6cb-\U0001f6d2\U0001f6d5-\U0001f6e5\U0001f6e9\U0001f6eb-\U0001f6f0'
+    r'\U0001f6f3-\U0001f6ff\U0001f7da-\U0001f7ff\U0001f80c-\U0001f80f'
+    r'\U0001f848-\U0001f84f\U0001f85a-\U0001f85f\U0001f888-\U0001f88f'
+    r'\U0001f8ae-\U0001f8af\U0001f8bc-\U0001f8bf\U0001f8c2-\U0001f8cf'
+    r'\U0001f8d9-\U0001f8ff\U0001f90c-\U0001f93a\U0001f93c-\U0001f945'
+    r'\U0001f947-\U0001f9ff\U0001fa58-\U0001fa5f\U0001fa6e-\U0001faff'
+    r'\U0001fc00-\U0001fffd'
+    r']'
+)
+EMOJI_MARKUP = re.compile(r'<a?:[A-Za-z0-9_]+:\d+>')
+KEYCAP = re.compile(r'[0-9#*]\ufe0f?\u20e3')
+EMOJI_FORMAT = re.compile(r'[\ufe0e\ufe0f\u20e3\U000e0020-\U000e007f]')
+ROSTER_LAYOUT_VERSION = 'aligned-v2'
+
+
+def display_name(name):
+    name = EMOJI_MARKUP.sub('', name)
+    name = KEYCAP.sub('', name)
+    # Remove ZWJ when part of an emoji sequence, not in ordinary scripts.
+    name = re.sub(EMOJI_CHARS.pattern + r'(?:[\ufe0e\ufe0f]|\u200d)*', '', name)
+    name = EMOJI_FORMAT.sub('', name)
+    return ' '.join(name.split()) or '(unnamed)'
+
+
 def safe_name(name):
-    return discord.utils.escape_markdown(discord.utils.escape_mentions(name))
+    return discord.utils.escape_markdown(discord.utils.escape_mentions(display_name(name)))
 
 
 def rules_view():
@@ -218,28 +277,53 @@ def rules_view():
     return view
 
 
+def aligned_row(category, names):
+    # Fixed-width region column; continuation lines align with the names.
+    width = max(map(len, GROUPS)) + 2
+    prefix = category.ljust(width)
+    indent = ' ' * width
+    lines = []
+    line = prefix
+    for i, name in enumerate(names):
+        # A username must never close the surrounding Markdown code block.
+        name = display_name(name).replace('`', 'ˋ')
+        token = name + (',' if i < len(names) - 1 else '')
+        space = '' if line == prefix or line == indent else ' '
+        if line != prefix and len(line) + len(space) + len(token) > 76:
+            lines.append(line)
+            line = indent + token
+        else:
+            line += space + token
+    lines.append(line)
+    return '\n'.join(lines)
+
+
 def roster_view(groups):
     total = sum(len(names) for names in groups.values())
     present = total - len(groups[ABSENT])
     footer = f'{total} users — {present} users in server\nCurrent list'
-    sections = [f'## {category}\n' + '\n'.join(safe_name(n) for n in names)
-                for category, names in groups.items() if names]
+    sections = [aligned_row(category, names)
+                for category, names in groups.items() if names and category != ABSENT]
+    absent = aligned_row(ABSENT, groups[ABSENT]) if groups[ABSENT] else ''
+    present_text = '```\n' + '\n'.join(sections) + '\n```' if sections else ''
+    absent_text = '```\n' + absent + '\n```' if absent else ''
     view = discord.ui.LayoutView(timeout=None)
     card = discord.ui.Container(accent_color=COLOR)
     files = []
     # Discord's Components V2 text budget is 4000 characters per message.
-    if sum(map(len, sections)) + len(footer) + 10 > 3900:
-        full = '\n\n'.join(f'{category}\n' + '\n'.join(names) for category, names in groups.items() if names)
-        full += '\n\n' + footer
+    if len(present_text) + len(absent_text) + len(footer) + 10 > 3900:
+        full = '\n'.join(sections + ([absent] if absent else [])) + '\n\n' + footer
         files.append(discord.File(io.BytesIO(full.encode('utf-8')), filename='registered-fumos.txt'))
         card.add_item(discord.ui.TextDisplay('The full list exceeds Discord’s message limit. See the attached current list.'))
         card.add_item(discord.ui.File('attachment://registered-fumos.txt'))
     else:
-        for i, section in enumerate(sections):
-            if i:
+        if sections:
+            card.add_item(discord.ui.TextDisplay(present_text))
+        if absent:
+            if sections:
                 card.add_item(discord.ui.Separator())
-            card.add_item(discord.ui.TextDisplay(section))
-    if sections:
+            card.add_item(discord.ui.TextDisplay(absent_text))
+    if sections or absent:
         card.add_item(discord.ui.Separator())
     card.add_item(discord.ui.TextDisplay(f'-# {footer.splitlines()[0]}\n-# Current list'))
     view.add_item(card)
@@ -255,6 +339,7 @@ class CommunityRoster:
         self.last_sync = 0.0
         self.last_error = 0.0
         self.retry_after = 0.0
+        self.startup_cleanup_done = False
 
     def request_sync(self):
         self.dirty = True
@@ -361,6 +446,27 @@ class CommunityRoster:
                 return message
         return None
 
+    async def remove_previous_cards(self, channel):
+        # Only once per process startup, not on gateway reconnects or live updates.
+        if self.startup_cleanup_done:
+            return
+        if not IMAGE.is_file():
+            raise RuntimeError('Rules image is missing; existing cards left unchanged.')
+        rules = await self.find_message(channel, 'rules')
+        roster = await self.find_message(channel, 'roster')
+        seen = set()
+        for message in (rules, roster):
+            if message is None or message.id in seen:
+                continue
+            seen.add(message.id)
+            try:
+                await message.delete()
+            except discord.NotFound:
+                pass
+        # Mark cleanup complete before sending, so a failed second send can retry
+        # without deleting the newly created rules card.
+        self.startup_cleanup_done = True
+
     async def sync_messages(self, channel):
         rules = await self.find_message(channel, 'rules')
         if rules is None:
@@ -371,7 +477,7 @@ class CommunityRoster:
                 image.close()
             self.store.set_meta('rules_message', rules.id)
         groups = self.store.groups()
-        digest = hashlib.sha256(json.dumps(groups, ensure_ascii=False).encode()).hexdigest()
+        digest = hashlib.sha256(json.dumps([ROSTER_LAYOUT_VERSION, groups], ensure_ascii=False).encode()).hexdigest()
         message = await self.find_message(channel, 'roster')
         if message is not None and self.store.meta('roster_digest') == digest and self.store.meta('roster_digest_message') == str(message.id):
             return
@@ -411,6 +517,7 @@ class CommunityRoster:
                 if not isinstance(channel, discord.TextChannel) or channel.guild.id != guild.id:
                     raise RuntimeError('Roster channel is not a text channel in the configured guild.')
                 self.store.reconcile(guild.members)
+                await self.remove_previous_cards(channel)
                 await self.sync_messages(channel)
                 self.last_sync = time.monotonic()
         except Exception:
