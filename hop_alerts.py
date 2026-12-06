@@ -1,5 +1,5 @@
 """Persistent opt-in DM subscriptions and population milestones."""
-MILESTONES = (5, 8, 13, 18, 24, 28, 32, 36, 38, 42, 45, *range(49, 100, 4), 100)
+MILESTONES = (4, 8, 14, 18, *range(21, 100, 3), 100)
 
 
 def crossed_milestone(players, previous):

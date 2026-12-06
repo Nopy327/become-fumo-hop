@@ -22,6 +22,7 @@ from ui import SessionView
 LOG = logging.getLogger('fumo')
 NO_MENTIONS = discord.AllowedMentions.none()
 GENERAL_CHANNEL_ID = 1574464769610752165
+ANNOUNCEMENT_CHANNEL_ID = 1574107406676267100
 
 
 class HopBot(discord.Client):
@@ -50,7 +51,7 @@ class HopBot(discord.Client):
 
         @self.tree.command(name='hop', description='Announce a Become Fumo hop.', guild=guild)
         async def hop(interaction: discord.Interaction):
-            await self.create_hop(interaction, 'bf', None)
+            await self.create_hop(interaction, 'bf', None, announcement=True)
 
         @self.tree.command(name='subscribe', description='Receive private DMs whenever a hop is announced.', guild=guild)
         async def subscribe(interaction: discord.Interaction):
@@ -112,10 +113,11 @@ class HopBot(discord.Client):
         if member.guild.id == self.guild_id:
             self.alerts.subscribe(self.guild_id, member.id, False)
 
-    async def target_channel(self, *, hop=False):
-        channel = self.get_channel(self.channel_id) or await self.fetch_channel(self.channel_id)
+    async def target_channel(self, *, hop=False, channel_id=None):
+        channel_id = self.channel_id if channel_id is None else channel_id
+        channel = self.get_channel(channel_id) or await self.fetch_channel(channel_id)
         if not isinstance(channel, discord.TextChannel) or channel.guild.id != self.guild_id:
-            raise SessionError('The configured general channel is invalid.')
+            raise SessionError('The configured announcement channel is invalid.' if channel_id == ANNOUNCEMENT_CHANNEL_ID else 'The configured general channel is invalid.')
         permissions = channel.permissions_for(channel.guild.me)
         needed = ['view_channel', 'send_messages']
         if hop:
@@ -198,21 +200,24 @@ class HopBot(discord.Client):
             await asyncio.sleep(1)
         LOG.info('Hop DM delivery: %s/%s opted-in members', delivered, len(ids))
 
-    async def create_hop(self, interaction, game_key, private_text):
+    async def create_hop(self, interaction, game_key, private_text, *, announcement=False):
         if (interaction.guild_id != self.guild_id or interaction.channel_id != self.channel_id
                 or not isinstance(interaction.user, discord.Member)):
             await self.private_error(interaction, f'Use this command in <#{self.channel_id}>.')
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         async with self.hop_lock:
-            await self.create_hop_locked(interaction, game_key, private_text)
+            await self.create_hop_locked(interaction, game_key, private_text, announcement=announcement)
 
-    async def create_hop_locked(self, interaction, game_key, private_text):
+    async def create_hop_locked(self, interaction, game_key, private_text, *, announcement=False):
         session = None
         cooldown_key = None
         delivered = False
         try:
-            channel = await self.target_channel(hop=private_text is None)
+            if announcement:
+                channel = await self.target_channel(hop=True, channel_id=ANNOUNCEMENT_CHANNEL_ID)
+            else:
+                channel = await self.target_channel(hop=private_text is None)
             guild = interaction.guild
             selected = None
             if private_text is not None:
@@ -267,7 +272,7 @@ class HopBot(discord.Client):
             await interaction.edit_original_response(content=str(exc), allowed_mentions=NO_MENTIONS)
 
     def public_copies(self, sid):
-        return [copy for copy in self.store.copies(sid) if copy['channel_id'] == str(self.channel_id)]
+        return [copy for copy in self.store.copies(sid) if copy['channel_id'] in (str(self.channel_id), str(ANNOUNCEMENT_CHANNEL_ID))]
 
     async def refresh(self, sid):
         async with self.refresh_lock:
@@ -276,7 +281,7 @@ class HopBot(discord.Client):
                 if copy['revision'] >= session['revision']:
                     continue
                 try:
-                    channel = await self.target_channel()
+                    channel = await self.target_channel(channel_id=int(copy['channel_id']))
                     message = channel.get_partial_message(int(copy['message_id']))
                     await message.edit(content=None, embeds=[], attachments=[], view=SessionView(self, session), allowed_mentions=NO_MENTIONS)
                     self.store.mark_copy(copy['message_id'], session['revision'])
